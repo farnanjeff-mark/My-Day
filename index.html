@@ -72,6 +72,8 @@ main{flex:1;overflow-y:auto;min-height:0}
 #sheet button.go{background:#0D3F7C;color:#fff;font-weight:700;flex:1}
 #sheet button.del{background:#FBE4E2;color:#9B1C1C}
 #sheet textarea{width:100%;font:inherit;font-size:16px;padding:10px;border:1px solid #5B7089;border-radius:10px;background:#fff;color:#10233F;resize:vertical}
+#sheet.reading{max-height:92%}
+#sheet iframe{display:block;width:100%;height:60px;border:0;background:#fff}
 #sheet p{margin:0;font-size:14px;white-space:pre-line;overflow-wrap:anywhere}
 nav{background:rgba(16,35,63,.08)}
 nav .row{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;padding:10px 12px calc(14px + env(safe-area-inset-bottom))}
@@ -237,7 +239,7 @@ function field(label, type, value) {
   return [l, i];
 }
 function lock(on) { document.querySelector("main").inert = on; document.querySelector("nav").inert = on; }
-function closeSheet() { lock(false); $("sheet").hidden = true; $("sheet").textContent = ""; }
+function closeSheet() { lock(false); $("sheet").classList.remove("reading"); $("sheet").hidden = true; $("sheet").textContent = ""; }
 function button(text, cls) { const b = el("button", cls, text); b.type = "button"; return b; }
 
 function openSheet(ev) {
@@ -488,10 +490,57 @@ function compose(mode, msg, subject) {
     }
   };
 }
+// The sender's design, in a frame where no script can run. Web pictures load only when asked.
+function designed(html, pictures) {
+  const d = new DOMParser().parseFromString(html, "text/html");
+  d.querySelectorAll("script,noscript,meta,base,link,iframe,frame,object,embed,form,input,button,select,textarea,svg,math").forEach(n => n.remove());
+  d.querySelectorAll("a,area").forEach(a => {
+    const href = (a.getAttribute("href") || "").trim();
+    a.removeAttribute("href"); a.removeAttribute("ping");
+    if (/^(https?:|mailto:)/i.test(href)) { a.setAttribute("href", href); a.setAttribute("target", "_blank"); a.setAttribute("rel", "noopener noreferrer"); }
+  });
+  const rules = "default-src 'none'; style-src 'unsafe-inline'; img-src data:" + (pictures ? " https:" : "");
+  const head = '<meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="' + rules + '"><meta name="referrer" content="no-referrer">' +
+    "<style>html,body{margin:0;padding:0;background:#fff;color:#111;font-family:system-ui,sans-serif;font-size:15px;overflow-wrap:break-word}html{overflow-x:auto;overflow-y:hidden}img{max-width:100%}</style>";
+  d.head.insertAdjacentHTML("afterbegin", head);
+  return "<!DOCTYPE html>" + d.documentElement.outerHTML;
+}
+function mailFrame(html, pictures) {
+  const f = el("iframe"); f.title = "Email message";
+  f.setAttribute("sandbox", "allow-same-origin allow-popups allow-popups-to-escape-sandbox");
+  f.onload = () => {
+    const d = f.contentDocument; if (!d || !d.body) return;
+    // Shrink wide designs to the phone's width, then size the frame to what is in it.
+    const fit = () => {
+      d.body.style.zoom = 1;
+      const wide = d.documentElement.scrollWidth, room = f.clientWidth;
+      if (room && wide > room) d.body.style.zoom = Math.max(room / wide, .5);
+      f.style.height = Math.ceil(d.body.getBoundingClientRect().height) + 24 + "px";
+    };
+    fit(); d.querySelectorAll("img").forEach(i => i.addEventListener("load", fit));
+  };
+  f.srcdoc = designed(html, pictures);
+  return f;
+}
+function showMail(box, list) {
+  box.textContent = "";
+  const frames = [];
+  let pictures = false;
+  if (list.some(m => /(<img|background)[^>]*https?:|url\(\s*['"]?https?:/i.test(m.htmlBody || ""))) {
+    const b = button("Show pictures"); box.append(b);
+    b.onclick = () => { pictures = true; b.remove(); for (const x of frames) { const f = mailFrame(x.html, pictures); x.frame.replaceWith(f); x.frame = f; } };
+  }
+  for (const m of list) {
+    if (list.length > 1) box.append(el("p", "", "— " + who(m) + ", " + mailDate(m) + " —"));
+    const html = (m.htmlBody || "").slice(0, 600000);
+    if (html.trim()) { const frame = mailFrame(html, pictures); frames.push({ html, frame }); box.append(frame); }
+    else { const p = el("p"); showText(p, tidy(m.plaintextBody || plain(m.snippet)).slice(0, 20000) || "(no text)"); box.append(p); }
+  }
+}
 async function openMail(t) {
-  const sheet = $("sheet"); sheet.textContent = ""; sheet.hidden = false;
+  const sheet = $("sheet"); sheet.textContent = ""; sheet.hidden = false; sheet.classList.add("reading");
   const form = el("form"), h = el("h2", "", t.m.subject || "(no subject)"); h.style.color = "#10233F";
-  const body = el("p", "", "Opening…"), note = el("p"); note.setAttribute("role", "alert");
+  const body = el("div", "", "Opening…"), note = el("p"); note.setAttribute("role", "alert");
   const add = button("Add to To Do", "go"), del = button("Trash", "del"), close = button("Close");
   const row = el("div", "row"); row.append(add, del, close);
   const reply = button("Reply", "go"), fwd = button("Forward", "go"), sendRow = el("div", "row");
@@ -529,7 +578,7 @@ async function openMail(t) {
       fwd.onclick = () => compose("forward", last, subject);
       reply.disabled = fwd.disabled = false;
     }
-    showText(body, list.map(m => (list.length > 1 ? "— " + who(m) + ", " + mailDate(m) + " —\n" : "") + tidy(m.plaintextBody || plain(m.snippet))).join("\n\n").slice(0, 20000) || "(no text)");
+    if (form.isConnected) showMail(body, list);
   } catch (e) { body.textContent = mailProblem(e); }
 }
 $("mailForm").onsubmit = x => {

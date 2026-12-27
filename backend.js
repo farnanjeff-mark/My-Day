@@ -141,7 +141,7 @@ function message(m) {
   const from = people(header(m, "From"))[0] || { emailAddress: "", displayName: "" };
   const c = parts(m.payload);
   return { id: m.id, threadId: m.threadId, sender: from.emailAddress, addressDisplayNames: [from], toRecipients: people(header(m, "To")).map(p => p.emailAddress),
-    subject: header(m, "Subject"), snippet: m.snippet, date: new Date(Number(m.internalDate)).toISOString(), labelIds: m.labelIds || [], plaintextBody: readable(c) };
+    subject: header(m, "Subject"), snippet: m.snippet, date: new Date(Number(m.internalDate)).toISOString(), labelIds: m.labelIds || [], plaintextBody: readable(c), htmlBody: c.html };
 }
 const encodeWord = t => /^[\x20-\x7e]*$/.test(t) ? t : (t.match(/.{1,20}/gu) || []).map(x => "=?UTF-8?B?" + toB64(x) + "?=").join("\r\n ");
 const clean = t => String(t).replace(/[\r\n]+/g, " ");
