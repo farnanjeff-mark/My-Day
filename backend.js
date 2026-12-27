@@ -92,7 +92,11 @@ const calendar = {
 
 /* ---- Gmail ---- */
 const MAIL = "gmail/v1/users/me/";
-const fromB64 = d => new TextDecoder().decode(Uint8Array.from(atob(String(d || "").replace(/-/g, "+").replace(/_/g, "/")), c => c.charCodeAt(0)));
+const fromB64 = d => {
+  const bytes = Uint8Array.from(atob(String(d || "").replace(/-/g, "+").replace(/_/g, "/")), c => c.charCodeAt(0));
+  try { return new TextDecoder("utf-8", { fatal: true }).decode(bytes); }
+  catch (e) { return new TextDecoder("windows-1252").decode(bytes); }
+};
 function toB64(text) {
   const bytes = new TextEncoder().encode(text);
   let s = "";
@@ -120,11 +124,16 @@ const htmlText = h => {
   d.querySelectorAll("style,script").forEach(n => n.remove());
   return d.body.textContent;
 };
+const readable = c => {
+  const code = /<(!doctype|html|head|body|style|table|div|br|p)\b[^>]*>/i;
+  if (c.plain.trim() && !code.test(c.plain)) return c.plain;
+  return htmlText(c.html || c.plain);
+};
 function message(m) {
   const from = people(header(m, "From"))[0] || { emailAddress: "", displayName: "" };
   const c = parts(m.payload);
   return { id: m.id, threadId: m.threadId, sender: from.emailAddress, addressDisplayNames: [from], toRecipients: people(header(m, "To")).map(p => p.emailAddress),
-    subject: header(m, "Subject"), snippet: m.snippet, date: new Date(Number(m.internalDate)).toISOString(), labelIds: m.labelIds || [], plaintextBody: c.plain || htmlText(c.html) };
+    subject: header(m, "Subject"), snippet: m.snippet, date: new Date(Number(m.internalDate)).toISOString(), labelIds: m.labelIds || [], plaintextBody: readable(c) };
 }
 const encodeWord = t => /^[\x20-\x7e]*$/.test(t) ? t : (t.match(/.{1,20}/gu) || []).map(x => "=?UTF-8?B?" + toB64(x) + "?=").join("\r\n ");
 const clean = t => String(t).replace(/[\r\n]+/g, " ");

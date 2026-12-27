@@ -375,7 +375,31 @@ async function gmail(tool, input) {
   if (typeof p === "string") p = JSON.parse(p);
   return p;
 }
-const plain = t => new DOMParser().parseFromString(String(t || ""), "text/html").documentElement.textContent.replace(/[\u034f\u200b-\u200f\u00ad]/g, "").replace(/\s+/g, " ").trim();
+const HIDDEN = /[\u00ad\u034f\u061c\u115f\u1160\u17b4\u17b5\u180e\u200b-\u200f\u202a-\u202e\u2060-\u2064\u2066-\u206f\u3164\ufeff\uffa0]/g;
+function tidy(text) {
+  const decoded = new DOMParser().parseFromString("<body>" + String(text || "").replace(/</g, "&lt;"), "text/html").body.textContent;
+  return decoded.replace(/\r\n?/g, "\n").replace(HIDDEN, "").replace(/[\u00a0\u2000-\u200a\u202f]/g, " ")
+    .replace(/<!--[\s\S]*?-->/g, "")
+    .replace(/@media[^{}]*\{(?:[^{}]*\{[^{}]*\})*\s*\}/g, "")
+    .replace(/^[ \t]*[.#@*a-z][^\n{}]{0,200}\{[^{}]*:[^{}]*\}/gim, "")
+    .replace(/\[(?:image|cid):[^\]\n]*\]/gi, "")
+    .replace(/^[ \t]*[-=_*~\u2022|]{4,}[ \t]*$/gm, "")
+    .replace(/[ \t]{2,}/g, " ").replace(/^[ \t]+|[ \t]+$/gm, "")
+    .replace(/\n{3,}/g, "\n\n").trim();
+}
+// Show message text, turning web links into short ones that say where they go.
+function showText(box, text) {
+  box.textContent = "";
+  text.split(/[<(\[]?(https?:\/\/[^\s<>\[\]()"']+)[>)\]]?/g).forEach((piece, i) => {
+    if (i % 2 === 0) { box.append(piece); return; }
+    let url;
+    try { url = new URL(piece); } catch (e) { box.append(piece); return; }
+    const a = el("a", "", piece.length > 40 ? "[link: " + url.hostname.replace(/^www\./, "") + "]" : piece);
+    a.href = url.href; a.target = "_blank"; a.rel = "noopener noreferrer"; a.style.color = "#0D3F7C";
+    box.append(a);
+  });
+}
+const plain = t => new DOMParser().parseFromString(String(t || ""), "text/html").documentElement.textContent.replace(HIDDEN, "").replace(/\s+/g, " ").trim();
 const who = m => ((m.addressDisplayNames || []).find(a => a.emailAddress === m.sender) || {}).displayName || m.sender || "Unknown sender";
 const mailDate = m => { const d = new Date(m.date); return isNaN(d) ? "" : d.toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }); };
 
@@ -503,7 +527,7 @@ async function openMail(t) {
       fwd.onclick = () => compose("forward", last, subject);
       reply.disabled = fwd.disabled = false;
     }
-    body.textContent = list.map(m => (list.length > 1 ? "— " + who(m) + ", " + mailDate(m) + " —\n" : "") + String(m.plaintextBody || plain(m.snippet)).replace(/[\u034f\u200b-\u200f\u00ad]/g, "").replace(/\n\s*\n\s*(\n\s*)+/g, "\n\n").trim()).join("\n\n").slice(0, 20000) || "(no text)";
+    showText(body, list.map(m => (list.length > 1 ? "— " + who(m) + ", " + mailDate(m) + " —\n" : "") + tidy(m.plaintextBody || plain(m.snippet))).join("\n\n").slice(0, 20000) || "(no text)");
   } catch (e) { body.textContent = mailProblem(e); }
 }
 $("mailForm").onsubmit = x => {
