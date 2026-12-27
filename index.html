@@ -73,9 +73,9 @@ main{flex:1;overflow-y:auto;min-height:0}
 #sheet textarea{width:100%;font:inherit;font-size:16px;padding:10px;border:1px solid #5B7089;border-radius:10px;background:#fff;color:#10233F;resize:vertical}
 #sheet p{margin:0;font-size:14px;white-space:pre-line;overflow-wrap:anywhere}
 nav{background:rgba(16,35,63,.08)}
-nav .row{padding:10px 12px calc(14px + env(safe-area-inset-bottom))}
-nav button{flex:1;height:52px;font-weight:700}
-nav button.on{background:#0D3F7C;color:#fff}
+nav .row{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;padding:10px 12px calc(14px + env(safe-area-inset-bottom))}
+nav .row button{min-width:0;height:56px;padding:6px 0 0;border-radius:0;border-top:6px solid #0F6B45;font-weight:700;font-size:min(16px,3.8vw);white-space:nowrap}
+nav .row button.on{background:#0D3F7C;color:#fff}
 #signin{position:fixed;inset:0;z-index:5;background:#fff;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;padding:24px;text-align:center}
 </style>
 </head>
