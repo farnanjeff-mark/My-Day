@@ -160,6 +160,7 @@ async function readCalendar(calendarId) {
     if (pageToken) input.pageToken = pageToken;
     const p = await call("list_events", input);
     if (!p || typeof p !== "object") throw new Error("unexpected reply");
+    if (p.stale) out.stale = true;
     for (const raw of p.events || []) { const e = toEvent(raw, !!calendarId); if (e) out.push(e); }
     pageToken = p.nextPageToken;
     if (!pageToken) break;
@@ -183,6 +184,7 @@ async function load() {
         houseId = ((c && c.calendars) || []).find(x => x.summary === "Calendar")?.id || null;
       }
       if (houseId) house = await readCalendar(houseId); else note = "The Missouri House calendar wasn't found.";
+      if (house.stale) note = "Couldn't read the Outlook link, so House events may be out of date.";
     } catch (e) { note = "Missouri House events didn't load. Tap Refresh to try again."; }
     events = mine.concat(house).sort((a, b) => a.start - b.start);
     loaded = true;

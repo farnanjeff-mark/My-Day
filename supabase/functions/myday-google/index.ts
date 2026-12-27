@@ -1,6 +1,9 @@
 // Keeps the Google permission for My Day on the server and hands the page short-lived access.
 import { createClient } from "npm:@supabase/supabase-js@2.45.4";
 
+import ICAL from "npm:ical.js@1.5.0";
+import { houseEvents } from "./house.ts";
+
 const OWNER = "b0198155-5a73-4c49-9d24-f977c062a3bd"; // only this account may use it
 const cors = {
   "Access-Control-Allow-Origin": "https://farnanjeff-mark.github.io",
@@ -35,6 +38,20 @@ Deno.serve(async (req) => {
     if (out.error === "invalid_grant") return reply({ error: "reconnect" }, 401);
     if (!res.ok) return reply({ error: "Google refused: " + out.error }, 502);
     return reply({ access_token: out.access_token, expires_in: out.expires_in });
+  }
+  if (body.action === "house") {
+    // The feed address is a private link, kept only as a secret on the server.
+    const link = (Deno.env.get("MYDAY_HOUSE_ICS_URL") ?? "").trim().replace(/^webcals?:/i, "https:");
+    if (!link) return reply({ configured: false });
+    const from = new Date(body.from), to = new Date(body.to);
+    if (isNaN(+from) || isNaN(+to)) return reply({ error: "Unknown request." }, 400);
+    try {
+      const res = await fetch(link, { headers: { "Cache-Control": "no-cache" }, signal: AbortSignal.timeout(20000) });
+      if (!res.ok) return reply({ error: "The House calendar link answered " + res.status + "." }, 502);
+      return reply({ configured: true, events: houseEvents(ICAL, await res.text(), from, to) });
+    } catch (_e) {
+      return reply({ error: "Couldn't read the House calendar link." }, 502);
+    }
   }
   return reply({ error: "Unknown request." }, 400);
 });

@@ -80,10 +80,18 @@ const calendar = {
     return { calendars: (p.items || []).map(c => ({ id: c.id, summary: c.summaryOverride || c.summary })) };
   },
   async list_events(i) {
+    // Missouri House: read the Outlook link directly; use Google's slower copy only if that isn't possible.
+    let stale = false;
+    if (String(i.calendarId).endsWith("@import.calendar.google.com")) {
+      try {
+        const r = await helper({ action: "house", from: new Date(i.startTime).toISOString(), to: new Date(i.endTime).toISOString() });
+        if (r.configured) return { events: r.events };
+      } catch (e) { stale = true; }
+    }
     const q = new URLSearchParams({ timeMin: new Date(i.startTime).toISOString(), timeMax: new Date(i.endTime).toISOString(), singleEvents: "true", orderBy: "startTime", maxResults: i.pageSize || 100 });
     if (i.pageToken) q.set("pageToken", i.pageToken);
     const p = await google(cal(i.calendarId) + "?" + q);
-    return { events: p.items || [], nextPageToken: p.nextPageToken };
+    return { events: p.items || [], nextPageToken: p.nextPageToken, stale };
   },
   create_event: i => send(cal(), "POST", eventBody(i)),
   update_event: i => send(cal() + "/" + encodeURIComponent(i.eventId) + "?sendUpdates=all", "PATCH", eventBody(i)),
