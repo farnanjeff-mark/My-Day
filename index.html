@@ -83,6 +83,8 @@ nav .row{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;padd
 nav .row button{min-width:0;height:56px;padding:6px 0 0;border-radius:0;border-top:6px solid #0F6B45;font-weight:700;font-size:min(16px,3.8vw);white-space:nowrap}
 nav .row button.on{background:#0D3F7C;color:#fff}
 #signin{position:fixed;inset:0;z-index:5;background:#fff;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;padding:24px;text-align:center}
+/* every button: square, dark purple bar on top (calendar, email and to-do entries are left as they are) */
+button:not(.ev):not(.mail):not(.tick):not(.x){border-radius:0!important;border-top:6px solid #4A148C!important}
 </style>
 </head>
 <body>
