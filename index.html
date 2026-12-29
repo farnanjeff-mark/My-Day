@@ -76,6 +76,10 @@ main{flex:1;overflow-y:auto;min-height:0}
 #sheet .acts{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:6px}
 #sheet .acts button{min-width:0;height:56px;padding:2px 1px 0;border-radius:0;border-top:6px solid #1565C0;background:#E6ECF3;color:#10233F;font-weight:700;font-size:min(14px,3.6vw);line-height:1.15}
 #sheet .acts button.del{color:#9B1C1C}
+#sheet .file{display:flex;flex-direction:column;gap:6px;margin:6px 0}
+#sheet .file button{height:auto;min-height:48px;padding:8px 12px;text-align:left;overflow-wrap:anywhere}
+#sheet .file .row>*{flex:1;min-height:48px;display:flex;align-items:center;justify-content:center;text-align:center}
+#sheet .file a{background:#E3E5E9;color:#10233F;border-top:6px solid #4A148C;font-weight:700;text-decoration:none}
 #sheet iframe{display:block;width:100%;height:60px;border:0;background:#fff}
 #sheet p{margin:0;font-size:14px;white-space:pre-line;overflow-wrap:anywhere}
 nav{background:rgba(16,35,63,.08)}
@@ -529,6 +533,34 @@ function mailFrame(html, pictures) {
   f.srcdoc = designed(html, pictures);
   return f;
 }
+// Only these kinds open in the browser. Anything else is saved, never run as a web page.
+const VIEWABLE = { pdf: "application/pdf", png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", gif: "image/gif", webp: "image/webp", heic: "image/heic", txt: "text/plain" };
+function attachment(m, a) {
+  const size = a.size > 1048576 ? (a.size / 1048576).toFixed(1) + " MB" : Math.max(1, Math.round(a.size / 1024)) + " KB";
+  const wrap = el("div", "file"), b = button("\ud83d\udcce " + a.name + " (" + size + ")");
+  wrap.append(b);
+  b.onclick = async () => {
+    b.disabled = true;
+    const label = b.textContent; b.textContent = "Getting " + a.name + "\u2026";
+    try {
+      const data = a.data || (await gmail("get_attachment", { messageId: m.id, attachmentId: a.id })).data;
+      const bytes = Uint8Array.from(atob(data.replace(/-/g, "+").replace(/_/g, "/")), c => c.charCodeAt(0));
+      const type = VIEWABLE[a.name.split(".").pop().toLowerCase()] || "application/octet-stream";
+      const file = new File([bytes], a.name, { type }), url = URL.createObjectURL(file);
+      const row = el("div", "row"), open = el("a", "", type === "application/octet-stream" ? "Download" : "Open");
+      open.href = url;
+      if (type === "application/octet-stream") open.download = a.name; else { open.target = "_blank"; open.rel = "noopener"; }
+      row.append(open);
+      if (navigator.canShare && navigator.canShare({ files: [file] })) {
+        const share = button("Save or share");
+        share.onclick = () => navigator.share({ files: [file] }).catch(() => {});
+        row.append(share);
+      }
+      b.textContent = label; wrap.append(row);
+    } catch (e) { b.textContent = label; b.disabled = false; wrap.append(el("p", "", "Couldn't get that file. Tap it to try again.")); }
+  };
+  return wrap;
+}
 function showMail(box, list) {
   box.textContent = "";
   const frames = [];
@@ -539,6 +571,7 @@ function showMail(box, list) {
   }
   for (const m of list) {
     if (list.length > 1) box.append(el("p", "", "— " + who(m) + ", " + mailDate(m) + " —"));
+    for (const a of m.attachments || []) box.append(attachment(m, a));
     const html = (m.htmlBody || "").slice(0, 600000);
     if (html.trim()) { const frame = mailFrame(html, pictures); frames.push({ html, frame }); box.append(frame); }
     else { const p = el("p"); showText(p, tidy(m.plaintextBody || plain(m.snippet)).slice(0, 20000) || "(no text)"); box.append(p); }

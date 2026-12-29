@@ -121,7 +121,8 @@ function people(value) {
 }
 function parts(p, out = { plain: "", html: "", files: [] }) {
   if (!p) return out;
-  if (p.filename && p.body) out.files.push({ name: p.filename, type: p.mimeType, id: p.body.attachmentId, data: p.body.data });
+  if (p.filename && p.body) out.files.push({ name: p.filename, type: p.mimeType, id: p.body.attachmentId, data: p.body.data, size: p.body.size || 0,
+    inline: (p.headers || []).some(h => /^content-disposition$/i.test(h.name) && /^inline/i.test(h.value)) });
   else if (p.mimeType === "text/plain" && p.body?.data) out.plain += fromB64(p.body.data);
   else if (p.mimeType === "text/html" && p.body?.data) out.html += fromB64(p.body.data);
   (p.parts || []).forEach(c => parts(c, out));
@@ -141,7 +142,9 @@ function message(m) {
   const from = people(header(m, "From"))[0] || { emailAddress: "", displayName: "" };
   const c = parts(m.payload);
   return { id: m.id, threadId: m.threadId, sender: from.emailAddress, addressDisplayNames: [from], toRecipients: people(header(m, "To")).map(p => p.emailAddress),
-    subject: header(m, "Subject"), snippet: m.snippet, date: new Date(Number(m.internalDate)).toISOString(), labelIds: m.labelIds || [], plaintextBody: readable(c), htmlBody: c.html };
+    subject: header(m, "Subject"), snippet: m.snippet, date: new Date(Number(m.internalDate)).toISOString(), labelIds: m.labelIds || [], plaintextBody: readable(c), htmlBody: c.html,
+    // Small pictures inside the message (logos and the like) are not listed as attachments.
+    attachments: c.files.filter(f => !(f.inline && /^image\//.test(f.type) && f.size < 20000)).map(f => ({ name: f.name, type: f.type, id: f.id, data: f.data, size: f.size })) };
 }
 const encodeWord = t => /^[\x20-\x7e]*$/.test(t) ? t : (t.match(/.{1,20}/gu) || []).map(x => "=?UTF-8?B?" + toB64(x) + "?=").join("\r\n ");
 const clean = t => String(t).replace(/[\r\n]+/g, " ");
@@ -181,6 +184,7 @@ const gmail = {
     const p = await google(MAIL + "threads/" + i.threadId + "?format=full");
     return { messages: (p.messages || []).filter(m => !(m.labelIds || []).includes("DRAFT")).map(message) };
   },
+  async get_attachment(i) { return google(MAIL + "messages/" + i.messageId + "/attachments/" + i.attachmentId); },
   trash_thread: i => send(MAIL + "threads/" + i.threadId + "/trash", "POST"),
   async send_message(i) { return deliver(mime({ to: i.to, subject: i.subject, text: i.body + await signature() })); },
   async reply(i) {
