@@ -19,3 +19,10 @@ create table public.myday_google_tokens (
 );
 alter table public.myday_google_tokens enable row level security;
 revoke all on public.myday_google_tokens from anon, authenticated;
+
+-- Files attached to calendar events: a private bucket only the owner can reach.
+insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+values ('myday-files', 'myday-files', false, 10485760, array['application/pdf','image/jpeg','image/png','image/heic','image/heif','image/webp','image/gif','text/plain']);
+create policy "myday files owner" on storage.objects for all to authenticated
+  using (bucket_id = 'myday-files' and (select auth.uid()) = 'b0198155-5a73-4c49-9d24-f977c062a3bd'::uuid and (storage.foldername(name))[1] = (select auth.uid())::text)
+  with check (bucket_id = 'myday-files' and (select auth.uid()) = 'b0198155-5a73-4c49-9d24-f977c062a3bd'::uuid and (storage.foldername(name))[1] = (select auth.uid())::text);

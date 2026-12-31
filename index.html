@@ -80,6 +80,8 @@ main{flex:1;overflow-y:auto;min-height:0}
 #sheet .file button{height:auto;min-height:48px;padding:8px 12px;text-align:left;overflow-wrap:anywhere}
 #sheet .file .row>*{flex:1;min-height:48px;display:flex;align-items:center;justify-content:center;text-align:center}
 #sheet .file a{background:#E3E5E9;color:#10233F;border-top:6px solid #4A148C;font-weight:700;text-decoration:none}
+#sheet .files{display:flex;flex-direction:column;gap:6px}
+#sheet .files p:empty{display:none}
 #sheet iframe{display:block;width:100%;height:60px;border:0;background:#fff}
 #sheet p{margin:0;font-size:14px;white-space:pre-line;overflow-wrap:anywhere}
 nav{background:rgba(16,35,63,.08)}
@@ -253,8 +255,57 @@ function lock(on) { document.querySelector("main").inert = on; document.querySel
 function closeSheet() { lock(false); $("sheet").classList.remove("reading"); $("sheet").hidden = true; $("sheet").textContent = ""; }
 function button(text, cls) { const b = el("button", cls, text); b.type = "button"; return b; }
 
+// Google keeps some notes as web formatting; show them as plain lines.
+function plainNotes(t) {
+  if (!/<[a-z\/][^>]*>/i.test(t)) return t;
+  return new DOMParser().parseFromString(t.replace(/<br\s*\/?>|<\/(p|div|li)>/gi, "$&\n"), "text/html").body.textContent.trim();
+}
+const fileStore = async () => window.claude?.use("files");
+const whyFile = e => String((e && e.message) || e).slice(0, 160);
+// The files on one event: open, remove, add. Before a new event is saved they wait in "queue".
+function filesBox(eventId, queue) {
+  const box = el("div", "files"), list = el("div"), msg = el("p"), pick = el("input"), add = button("+ Add file or picture");
+  msg.setAttribute("role", "alert");
+  pick.type = "file"; pick.hidden = true; pick.multiple = true; pick.accept = ".pdf,.txt,image/*";
+  add.onclick = () => pick.click();
+  async function show() {
+    list.textContent = "";
+    if (!eventId) {
+      for (const f of queue) list.append(el("p", "", "\ud83d\udcce " + f.name + " (added when you tap Save)"));
+      return;
+    }
+    msg.textContent = "Looking for files\u2026";
+    try {
+      const found = await (await fileStore()).list(eventId);
+      list.textContent = "";
+      for (const f of found) {
+        const wrap = el("div", "file"), row = el("div", "row"), open = el("a", "", "Open " + f.name), del = button("Remove", "del");
+        open.href = f.url; open.target = "_blank"; open.rel = "noopener";
+        let sure = false;
+        del.onclick = async () => {
+          if (!sure) { sure = true; del.textContent = "Yes, remove"; return; }
+          del.disabled = true;
+          try { await (await fileStore()).remove([f.path]); await show(); }
+          catch (e) { msg.textContent = "Couldn't remove it: " + whyFile(e); del.disabled = false; }
+        };
+        row.append(open, del); wrap.append(row); list.append(wrap);
+      }
+      msg.textContent = "";
+    } catch (e) { msg.textContent = "Couldn't load files: " + whyFile(e); }
+  }
+  pick.onchange = async () => {
+    const chosen = [...pick.files]; pick.value = "";
+    if (!eventId) { queue.push(...chosen); show(); return; }
+    add.disabled = true; msg.textContent = "Adding\u2026";
+    try { for (const f of chosen) await (await fileStore()).add(eventId, f); await show(); }
+    catch (e) { await show(); msg.textContent = "Couldn't add it: " + whyFile(e); }
+    add.disabled = false;
+  };
+  box.append(list, add, pick, msg); show();
+  return box;
+}
 function openSheet(ev) {
-  const sheet = $("sheet"); sheet.textContent = ""; sheet.hidden = false;
+  const sheet = $("sheet"); sheet.textContent = ""; sheet.hidden = false; sheet.classList.add("reading");
   const form = el("form");
   form.append(el("h2", "", ev ? (ev.house ? ev.title : "Edit event") : "New Google event"));
   form.querySelector("h2").style.color = "#10233F";
@@ -262,7 +313,7 @@ function openSheet(ev) {
   if (ev && ev.house) {
     form.append(el("p", "", whenText(ev)));
     if (ev.notes.trim()) form.append(el("p", "", ev.notes.replace(/<[^>]*>/g, " ").slice(0, 2000)));
-    form.append(el("p", "", "View only. Change this in your House calendar."), cancel);
+    form.append(el("p", "", "View only. Change this in your House calendar."), filesBox(ev.id, []), cancel);
     sheet.append(form); return;
   }
   const start = ev ? ev.start : new Date(fromYmd(selected).setHours(9, 0));
@@ -275,6 +326,10 @@ function openSheet(ev) {
   if (ev && ev.allDay) form.append(el("p", "", "All day, " + fmt(ev.start, { month: "short", day: "numeric" }) + ". Change the date in Google Calendar."));
   else form.append(when);
   form.append(placeL);
+  const firstNotes = ev ? plainNotes(ev.notes) : "", notesL = el("label", "", "Notes (optional)"), notes = el("textarea");
+  notes.rows = 5; notes.value = firstNotes; notesL.append(notes);
+  const startNotes = notes.value, queue = [];
+  form.append(notesL, filesBox(ev ? ev.id : null, queue));
   if (ev && ev.guests) form.append(el("p", "", "This event has guests. Saving or deleting may email them."));
   const err = el("p"); err.setAttribute("role", "alert"); err.style.color = "#9B1C1C";
   const save = el("button", "go", "Save"), row = el("div", "row");
@@ -288,10 +343,16 @@ function openSheet(ev) {
     save.disabled = cancel.disabled = true; if (del) del.disabled = true;
     err.textContent = "Working…";
     try {
-      await call(tool, input);
+      const made = await call(tool, input);
+      let lost = "";
+      try {
+        if (tool === "create_event" && queue.length) for (const f of queue) await (await fileStore()).add(made.id, f);
+        if (tool === "delete_event") await (await fileStore()).removeAll(input.eventId);
+      } catch (e) { if (tool === "create_event") lost = "The event was saved, but a file wasn't added. Tap the event and add it again. " + whyFile(e); }
       closeSheet(); selected = showDay; render();
       while (busy) await new Promise(r => setTimeout(r, 200));
       await load();
+      if (lost) say(lost);
     } catch (e) {
       err.textContent = problem(e) + " Check Google Calendar before trying again, so you don't make a double.";
       save.disabled = cancel.disabled = false; if (del) del.disabled = false;
@@ -307,12 +368,14 @@ function openSheet(ev) {
     if (!ev) {
       const input = { summary: name, startTime: stamp(at), endTime: stamp(new Date(at.getTime() + 3600000)) };
       if (place.value.trim()) input.location = place.value.trim();
+      if (notes.value.trim()) input.description = notes.value.trim();
       write("create_event", input, date.value);
       return;
     }
     const input = { eventId: ev.id };
     if (name !== ev.title) input.summary = name;
     if (place.value.trim() !== ev.place.trim()) input.location = place.value.trim();
+    if (notes.value !== startNotes) input.description = notes.value;
     const moved = !ev.allDay && stamp(at) !== stamp(ev.start);
     if (moved) { input.startTime = stamp(at); input.endTime = stamp(new Date(at.getTime() + (ev.end - ev.start))); }
     if (Object.keys(input).length === 1) { closeSheet(); return; }

@@ -70,6 +70,7 @@ function eventBody(i) {
   const b = {};
   if (i.summary !== undefined) b.summary = i.summary;
   if (i.location !== undefined) b.location = i.location;
+  if (i.description !== undefined) b.description = i.description;
   if (i.startTime) b.start = { dateTime: i.startTime, timeZone: zone };
   if (i.endTime) b.end = { dateTime: i.endTime, timeZone: zone };
   return b;
@@ -259,12 +260,38 @@ const db = {
 };
 document.addEventListener("visibilitychange", () => { if (!document.hidden && watcher) showTodos(); });
 
+/* ---- Files on calendar events, kept private in Supabase ---- */
+const bucket = () => sb.storage.from("myday-files");
+const must = r => { if (r.error) throw r.error; return r.data; };
+async function folder(eventId) {
+  const h = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(String(eventId)));
+  return userId + "/" + [...new Uint8Array(h)].map(x => x.toString(16).padStart(2, "0")).join("");
+}
+const KINDS = { pdf: "application/pdf", jpg: "image/jpeg", jpeg: "image/jpeg", png: "image/png", heic: "image/heic", heif: "image/heif", webp: "image/webp", gif: "image/gif", txt: "text/plain" };
+const files = {
+  async list(eventId) {
+    const dir = await folder(eventId);
+    const found = must(await bucket().list(dir)) || [];
+    return Promise.all(found.map(async f => ({ name: f.name, path: dir + "/" + f.name, url: must(await bucket().createSignedUrl(dir + "/" + f.name, 3600)).signedUrl })));
+  },
+  async add(eventId, file) {
+    const dot = file.name.lastIndexOf("."), ext = file.name.slice(dot + 1).toLowerCase(), type = KINDS[ext];
+    if (!type) throw new Error("Only PDFs, pictures and text files can be added.");
+    if (file.size > 10485760) throw new Error("That file is over 10 MB.");
+    const name = (file.name.slice(0, dot).replace(/[^A-Za-z0-9 ._-]+/g, " ").trim().slice(0, 80) || "file") + "." + ext;
+    must(await bucket().upload((await folder(eventId)) + "/" + name, file, { contentType: type, upsert: true }));
+  },
+  async remove(paths) { if (paths.length) must(await bucket().remove(paths)); },
+  async removeAll(eventId) { await files.remove((await files.list(eventId)).map(f => f.path)); }
+};
+
 const servers = { "Google Calendar": calendar, Gmail: gmail, "AccuWeather\u00ae": weather };
 const mcp = { async callTool(server, tool, input) { await session; return { payload: await servers[server][tool](input || {}) }; } };
 window.claude = {
   async use(name) {
     if (name === "mcp") return mcp;
     await session;
+    if (name === "files") return files;
     return name === "db" ? db : name === "user" ? { id: async () => userId } : null;
   }
 };
