@@ -274,6 +274,13 @@ const files = {
     const found = must(await bucket().list(dir)) || [];
     return Promise.all(found.map(async f => ({ name: f.name, path: dir + "/" + f.name, url: must(await bucket().createSignedUrl(dir + "/" + f.name, 3600)).signedUrl })));
   },
+  // Which of these events have at least one file.
+  async marked(eventIds) {
+    const have = new Set((must(await bucket().list(userId, { limit: 1000 })) || []).map(f => f.name));
+    const out = [];
+    for (const id of eventIds) if (have.has((await folder(id)).split("/")[1])) out.push(id);
+    return out;
+  },
   async add(eventId, file) {
     const dot = file.name.lastIndexOf("."), ext = file.name.slice(dot + 1).toLowerCase(), type = KINDS[ext];
     if (!type) throw new Error("Only PDFs, pictures and text files can be added.");

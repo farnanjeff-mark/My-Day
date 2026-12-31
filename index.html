@@ -80,6 +80,7 @@ main{flex:1;overflow-y:auto;min-height:0}
 #sheet .file button{height:auto;min-height:48px;padding:8px 12px;text-align:left;overflow-wrap:anywhere}
 #sheet .file .row>*{flex:1;min-height:48px;display:flex;align-items:center;justify-content:center;text-align:center}
 #sheet .file a{background:#E3E5E9;color:#10233F;border-top:6px solid #4A148C;font-weight:700;text-decoration:none}
+.ev small.att{font-weight:700;color:#4A148C}
 #sheet .files{display:flex;flex-direction:column;gap:6px}
 #sheet .files p:empty{display:none}
 #sheet iframe{display:block;width:100%;height:60px;border:0;background:#fff}
@@ -205,6 +206,7 @@ async function load() {
     loaded = true;
     say(note);
     render();
+    markFiles();
   } catch (e) { say(problem(e)); }
   finally { busy = false; $("refresh").disabled = false; }
 }
@@ -241,6 +243,7 @@ function render() {
     const b = el("button", "ev soft"); b.type = "button";
     const bar = el("span", "bar"); bar.style.background = e.house ? "#0F6B45" : "#1565C0";
     const t = el("span", "txt"); t.append(el("b", "", e.title), el("small", "", whenText(e)));
+    if (withFiles.has(e.id)) t.append(el("small", "att", "\ud83d\udcce Has attachment"));
     b.append(bar, t); b.onclick = () => openSheet(e);
     box.append(b);
   }
@@ -255,6 +258,10 @@ function lock(on) { document.querySelector("main").inert = on; document.querySel
 function closeSheet() { lock(false); $("sheet").classList.remove("reading"); $("sheet").hidden = true; $("sheet").textContent = ""; }
 function button(text, cls) { const b = el("button", cls, text); b.type = "button"; return b; }
 
+let withFiles = new Set();
+async function markFiles() {
+  try { const f = await fileStore(); if (!f) return; withFiles = new Set(await f.marked(events.map(e => e.id))); render(); } catch (e) {}
+}
 // Google keeps some notes as web formatting; show them as plain lines.
 function plainNotes(t) {
   if (!/<[a-z\/][^>]*>/i.test(t)) return t;
@@ -285,7 +292,7 @@ function filesBox(eventId, queue) {
         del.onclick = async () => {
           if (!sure) { sure = true; del.textContent = "Yes, remove"; return; }
           del.disabled = true;
-          try { await (await fileStore()).remove([f.path]); await show(); }
+          try { await (await fileStore()).remove([f.path]); await show(); markFiles(); }
           catch (e) { msg.textContent = "Couldn't remove it: " + whyFile(e); del.disabled = false; }
         };
         row.append(open, del); wrap.append(row); list.append(wrap);
@@ -297,7 +304,7 @@ function filesBox(eventId, queue) {
     const chosen = [...pick.files]; pick.value = "";
     if (!eventId) { queue.push(...chosen); show(); return; }
     add.disabled = true; msg.textContent = "Adding\u2026";
-    try { for (const f of chosen) await (await fileStore()).add(eventId, f); await show(); }
+    try { for (const f of chosen) await (await fileStore()).add(eventId, f); await show(); markFiles(); }
     catch (e) { await show(); msg.textContent = "Couldn't add it: " + whyFile(e); }
     add.disabled = false;
   };
@@ -352,6 +359,7 @@ function openSheet(ev) {
       closeSheet(); selected = showDay; render();
       while (busy) await new Promise(r => setTimeout(r, 200));
       await load();
+      await markFiles();
       if (lost) say(lost);
     } catch (e) {
       err.textContent = problem(e) + " Check Google Calendar before trying again, so you don't make a double.";
