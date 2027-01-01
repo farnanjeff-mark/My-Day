@@ -296,6 +296,7 @@ const servers = { "Google Calendar": calendar, Gmail: gmail, "AccuWeather\u00ae"
 const mcp = { async callTool(server, tool, input) { await session; return { payload: await servers[server][tool](input || {}) }; } };
 window.claude = {
   async use(name) {
+    if (name === "news") { await session; return () => helper({ action: "news" }); }
     if (name === "mcp") return mcp;
     await session;
     if (name === "files") return files;

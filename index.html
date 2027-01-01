@@ -87,8 +87,10 @@ main{flex:1;overflow-y:auto;min-height:0}
 #sheet iframe{display:block;width:100%;height:60px;border:0;background:#fff}
 #sheet p{margin:0;font-size:14px;white-space:pre-line;overflow-wrap:anywhere}
 nav{background:rgba(16,35,63,.08)}
-nav .row{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;padding:10px 18px calc(38px + env(safe-area-inset-bottom))}
-nav .row button{min-width:0;height:56px;padding:6px 0 0;border-radius:0;border-top:6px solid #0F6B45;font-weight:700;font-size:min(16px,3.8vw);white-space:nowrap}
+nav .row{display:flex;overflow-x:auto;gap:8px;padding:10px 18px calc(38px + env(safe-area-inset-bottom));scrollbar-width:none;-webkit-overflow-scrolling:touch}
+nav .row::-webkit-scrollbar{display:none}
+a.mail{text-decoration:none;color:inherit;border-radius:14px}
+nav .row button{flex:1 0 96px;height:56px;padding:6px 0 0;border-radius:0;border-top:6px solid #0F6B45;font-weight:700;font-size:min(16px,3.8vw);white-space:nowrap}
 nav .row button.on{background:#0D3F7C;color:#fff}
 #signin{position:fixed;inset:0;z-index:5;background:#fff;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;padding:24px;text-align:center}
 /* buttons: square, grey, dark purple bar on top; light purple while pressed (date boxes and entries are left alone) */
@@ -126,9 +128,13 @@ button:not(.ev):not(.mail):not(.tick):not(.x):not(.day):active,nav button.on:not
 <div id="wxDays" class="list" style="padding:0"></div>
 <div class="key">Forecast from the National Weather Service</div>
 </section>
+<section id="news" class="list" hidden>
+<div id="newsStatus" class="msg" role="status" hidden></div>
+<div id="stories" class="list" style="padding:0"></div>
+</section>
 </div></main>
 <div id="sheet" class="wrap" hidden></div>
-<nav><div class="row wrap"><button type="button" class="soft on" data-tab="schedule">Schedule</button><button type="button" class="soft" data-tab="todo">To Do</button><button type="button" class="soft" data-tab="email">Email</button><button type="button" class="soft" data-tab="weather">Weather</button></div></nav>
+<nav><div class="row wrap"><button type="button" class="soft on" data-tab="schedule">Schedule</button><button type="button" class="soft" data-tab="todo">To Do</button><button type="button" class="soft" data-tab="email">Email</button><button type="button" class="soft" data-tab="weather">Weather</button><button type="button" class="soft" data-tab="news">News</button></div></nav>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
 <script src="backend.js"></script>
 <script>
@@ -698,6 +704,37 @@ $("mailForm").onsubmit = x => {
   $("mailSearch").blur(); loadMail();
 };
 
+/* News: public headlines, no sports */
+let newsBusy = false;
+const ago = when => {
+  if (!when) return "";
+  const m = Math.max(1, Math.round((Date.now() - when) / 60000));
+  return m < 60 ? m + " min ago" : m < 1440 ? Math.round(m / 60) + " hr ago" : fmt(new Date(when), { month: "short", day: "numeric" });
+};
+function newsSay(t) { $("newsStatus").textContent = t || ""; $("newsStatus").hidden = !t; }
+async function loadNews() {
+  if (newsBusy) return;
+  newsBusy = true; newsSay("Loading news…");
+  try {
+    const get = await window.claude?.use("news");
+    const p = await get();
+    if (!p || !p.groups) throw new Error("unexpected reply");
+    const box = $("stories"); box.textContent = "";
+    for (const [key, title] of [["local", "Maryville and local"], ["missouri", "Missouri"], ["national", "National"]]) {
+      box.append(el("h2", "", title));
+      const list = p.groups[key] || [];
+      if (!list.length) box.append(el("div", "msg", "No stories right now."));
+      for (const s of list) {
+        const a = el("a", "mail soft"); a.href = s.link; a.target = "_blank"; a.rel = "noopener noreferrer";
+        a.append(el("small", "", s.source + (s.when ? " · " + ago(s.when) : "")), el("b", "", s.title));
+        box.append(a);
+      }
+    }
+    newsSay((p.failed || []).length ? "Couldn't reach: " + p.failed.join(", ") + "." : "");
+  } catch (e) { newsSay("Couldn't get the news" + ($("stories").children.length ? ". These stories may be old." : ". Tap Refresh to try again.")); }
+  finally { newsBusy = false; }
+}
+
 /* Weather: AccuWeather for Maryville, MO, */
 let wxBusy = false;
 function wxSay(t) { $("wxStatus").textContent = t || ""; $("wxStatus").hidden = !t; }
@@ -768,12 +805,19 @@ async function loadWeather() {
 document.querySelectorAll("nav button").forEach(b => b.onclick = () => {
   tab = b.dataset.tab; const sched = tab === "schedule";
   document.querySelectorAll("nav button").forEach(n => n.classList.toggle("on", n === b));
-  $("schedule").hidden = !sched; $("todo").hidden = tab !== "todo"; $("email").hidden = tab !== "email"; $("weather").hidden = tab !== "weather"; $("days").hidden = !sched; $("refresh").hidden = tab === "todo"; $("add").hidden = !sched;
-  $("heading").textContent = sched ? "My Day" : tab === "todo" ? "To Do" : tab === "email" ? "Email" : "Weather";
+  $("schedule").hidden = !sched; $("todo").hidden = tab !== "todo"; $("email").hidden = tab !== "email"; $("weather").hidden = tab !== "weather"; $("news").hidden = tab !== "news"; $("days").hidden = !sched; $("refresh").hidden = tab === "todo"; $("add").hidden = !sched;
+  $("heading").textContent = sched ? "My Day" : tab === "todo" ? "To Do" : tab === "email" ? "Email" : tab === "news" ? "News" : "Weather";
+  b.scrollIntoView({ inline: "nearest", block: "nearest" });
   closeSheet();
   if (tab === "email" && !mails.length) loadMail();
   if (tab === "weather") loadWeather();
+  if (tab === "news") loadNews();
 });
+// A mouse wheel moves the bottom buttons sideways on a computer.
+document.querySelector("nav .row").addEventListener("wheel", e => {
+  const row = e.currentTarget;
+  if (row.scrollWidth > row.clientWidth && Math.abs(e.deltaY) > Math.abs(e.deltaX)) { row.scrollLeft += e.deltaY; e.preventDefault(); }
+}, { passive: false });
 $("add").onclick = () => openSheet(null);
 $("todayBtn").onclick = () => {
   document.querySelector('nav button[data-tab="schedule"]').click();
@@ -782,13 +826,14 @@ $("todayBtn").onclick = () => {
   render(); window.scrollTo(0, 0);
 };
 $("newMail").onclick = () => compose("new");
-$("refresh").onclick = () => tab === "email" ? loadMail() : tab === "weather" ? loadWeather() : load();
+$("refresh").onclick = () => tab === "news" ? loadNews() : tab === "email" ? loadMail() : tab === "weather" ? loadWeather() : load();
 document.addEventListener("visibilitychange", () => {
   if (document.hidden || !$("sheet").hidden) return;
   if (ymd(new Date()) !== today) { selected = ymd(new Date()); $("days").textContent = ""; }
   load();
   if (tab === "email") loadMail();
   if (tab === "weather") loadWeather();
+  if (tab === "news") loadNews();
 });
 const hot = window.claude?.hot;
 hot?.snapshot?.(() => ({ draft: $("newTodo").value }));

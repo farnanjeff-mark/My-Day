@@ -3,6 +3,7 @@ import { createClient } from "npm:@supabase/supabase-js@2.45.4";
 
 import ICAL from "npm:ical.js@1.5.0";
 import { houseEvents } from "./house.ts";
+import { headlines } from "./news.ts";
 
 const OWNER = "b0198155-5a73-4c49-9d24-f977c062a3bd"; // only this account may use it
 const cors = {
@@ -53,5 +54,6 @@ Deno.serve(async (req) => {
       return reply({ error: "Couldn't read the House calendar link." }, 502);
     }
   }
+  if (body.action === "news") return reply(await headlines());
   return reply({ error: "Unknown request." }, 400);
 });
