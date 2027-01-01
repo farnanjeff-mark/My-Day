@@ -81,7 +81,11 @@ main{flex:1;overflow-y:auto;min-height:0}
 #sheet .file button{height:auto;min-height:48px;padding:8px 12px;text-align:left;overflow-wrap:anywhere}
 #sheet .file .row>*{flex:1;min-height:48px;display:flex;align-items:center;justify-content:center;text-align:center}
 #sheet .file a{background:#E3E5E9;color:#10233F;border-top:6px solid #4A148C;font-weight:700;text-decoration:none}
-.ev small.att{font-weight:700;color:#4A148C}
+.evrow{display:flex;gap:8px}
+.evrow .ev{flex:1;min-width:0}
+.clip{flex:0 0 72px;display:flex;flex-direction:column;align-items:center;justify-content:center;font-size:36px;line-height:1.1;padding:0;text-decoration:none;color:#10233F;background:#E3E5E9;border-top:6px solid #4A148C}
+.clip small{font-size:13px;font-weight:700}
+#sheet a.pick{display:flex;align-items:center;min-height:48px;padding:8px 12px;overflow-wrap:anywhere;background:#E3E5E9;color:#10233F;border-top:6px solid #4A148C;font-weight:700;text-decoration:none}
 #sheet .files{display:flex;flex-direction:column;gap:6px}
 #sheet .files p:empty{display:none}
 #sheet iframe{display:block;width:100%;height:60px;border:0;background:#fff}
@@ -272,10 +276,37 @@ function render() {
     const b = el("button", "ev soft"); b.type = "button";
     const bar = el("span", "bar"); bar.style.background = e.house ? "#0F6B45" : "#1565C0";
     const t = el("span", "txt"); t.append(el("b", "", e.title), el("small", "", whenText(e)));
-    if (withFiles.has(e.id)) t.append(el("small", "att", "\ud83d\udcce Has attachment"));
     b.append(bar, t); b.onclick = () => openSheet(e);
-    box.append(b);
+    const found = withFiles.get(e.id);
+    if (!found) { box.append(b); continue; }
+    const row = el("div", "evrow");
+    row.append(b, clip(e, found));
+    box.append(row);
   }
+}
+// The big paper clip: one file opens right away, several give a short list.
+function fileLink(f, cls, text) {
+  const a = el("a", cls, text);
+  a.href = f.url; a.target = "_blank"; a.rel = "noopener";
+  return a;
+}
+function clip(e, found) {
+  if (found.length === 1) {
+    const a = fileLink(found[0], "clip", "\ud83d\udcce");
+    a.setAttribute("aria-label", "Open " + found[0].name);
+    return a;
+  }
+  const a = button("\ud83d\udcce", "clip");
+  a.setAttribute("aria-label", "Open attachments");
+  a.append(el("small", "", String(found.length)));
+  a.onclick = () => {
+    const sheet = $("sheet"); sheet.textContent = ""; sheet.hidden = false; lock(true);
+    const form = el("form"), close = button("Close", "soft");
+    form.append(el("h2", "", e.title));
+    for (const f of found) form.append(fileLink(f, "pick", "Open " + f.name));
+    close.onclick = closeSheet; form.append(close); sheet.append(form);
+  };
+  return a;
 }
 
 function field(label, type, value) {
@@ -287,10 +318,19 @@ function lock(on) { document.querySelector("main").inert = on; document.querySel
 function closeSheet() { lock(false); $("sheet").classList.remove("reading"); $("sheet").hidden = true; $("sheet").textContent = ""; }
 function button(text, cls) { const b = el("button", cls, text); b.type = "button"; return b; }
 
-let withFiles = new Set();
+let withFiles = new Map(), filesAt = 0;
 async function markFiles() {
-  try { const f = await fileStore(); if (!f) return; withFiles = new Set(await f.marked(events.map(e => e.id))); render(); } catch (e) {}
+  try {
+    const f = await fileStore(); if (!f) return;
+    const ids = await f.marked(events.map(e => e.id));
+    const found = await Promise.all(ids.map(async id => [id, await f.list(id)]));
+    withFiles = new Map(found.filter(x => x[1].length)); filesAt = Date.now(); render();
+  } catch (e) {}
 }
+// File links last an hour, so get new ones before they run out.
+const freshFiles = () => { if (filesAt && !document.hidden && Date.now() - filesAt > 45 * 60000) markFiles(); };
+setInterval(freshFiles, 60000);
+document.addEventListener("visibilitychange", freshFiles);
 // Google keeps some notes as web formatting; show them as plain lines.
 function plainNotes(t) {
   if (!/<[a-z\/][^>]*>/i.test(t)) return t;
